@@ -1,0 +1,169 @@
+import React, {useEffect, useMemo, useState} from "react";
+import {Menu, Play, Server, Settings, ListChecks, Network, ScrollText, CheckCircle2, RefreshCcw, TriangleAlert} from "lucide-react";
+import {motion, AnimatePresence} from "framer-motion";
+import Button from "./ui/Button.jsx";
+import {Card, CardHeader, CardBody} from "./ui/Card.jsx";
+import ThemeToggle from "./ui/ThemeToggle.jsx";
+
+const API_BASE = import.meta.env.VITE_API_BASE || "http://127.0.0.1:8000";
+
+/* ---------- data hook ---------- */
+function useFetch(url, deps=[], evt=null){
+  const [data,setData]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(null),[tick,setTick]=useState(0);
+  const refresh=()=>setTick(t=>t+1);
+  useEffect(()=>{let ok=true;setLoading(true);setError(null);
+    fetch(url).then(async r=>{if(!r.ok)throw new Error(r.statusText);const j=await r.json();ok&&setData(j)})
+      .catch(e=>ok&&setError(e)).finally(()=>ok&&setLoading(false));
+    return()=>ok=false},[url,tick,...deps]); // eslint-disable-line
+  useEffect(()=>{if(!evt)return;const h=()=>setTick(t=>t+1);window.addEventListener(evt,h);return()=>window.removeEventListener(evt,h)},[evt]);
+  return {data,loading,error,refresh};
+}
+
+/* ---------- small UI bits ---------- */
+const Pill=({children})=><span className="px-2 py-0.5 rounded text-xs border bg-slate-100 dark:bg-slate-800 dark:border-slate-700">{children}</span>;
+const JobPill=({status})=>{
+  const map={queued:[ListChecks],running:[RefreshCcw],success:[CheckCircle2],failed:[TriangleAlert]}[status]||[ListChecks];
+  const Icon=map[0]; return <span className="inline-flex items-center gap-1"><Icon className="w-4 h-4"/><Pill>{status}</Pill></span>;
+};
+
+/* ---------- layout ---------- */
+function TopBar({onToggleSidebar}){return(
+  <div className="h-14 border-b bg-white/80 dark:bg-slate-900/70 backdrop-blur sticky top-0 z-40 flex items-center px-4 justify-between">
+    <div className="flex items-center gap-2">
+      <button className="p-2 rounded hover:bg-slate-100 dark:hover:bg-slate-800" onClick={onToggleSidebar}><Menu className="w-5 h-5"/></button>
+      <span className="font-semibold">Net-Automation</span><Pill>Lite</Pill>
+    </div>
+    <div className="flex items-center gap-3">
+      <div className="text-xs text-slate-500">API: {API_BASE}</div>
+      <ThemeToggle/>
+    </div>
+  </div>
+)}
+function Sidebar({open,current,onNav}){
+  const items=[["dashboard",Network,"داشبورد"],["devices",Server,"دستگاه‌ها"],["jobs",ListChecks,"جاپ‌ها/ران‌ها"],["logs",ScrollText,"لاگ‌ها"],["settings",Settings,"تنظیمات"]];
+  return <AnimatePresence>{open&&(<motion.aside initial={{x:-280,opacity:0}} animate={{x:0,opacity:1}} exit={{x:-280,opacity:0}} transition={{type:"spring",stiffness:260,damping:28}}
+           className="w-64 border-e bg-white dark:bg-slate-900 h-[calc(100vh-56px)] sticky top-14 p-3">
+    <div className="grid gap-1">{items.map(([k,Icon,label])=>(
+      <button key={k} onClick={()=>onNav(k)} className={`flex items-center gap-2 px-3 py-2 rounded text-sm text-start ${current===k?"bg-slate-900 text-white":"hover:bg-slate-100 dark:hover:bg-slate-800"}`}>
+        <Icon className="w-4 h-4"/>{label}
+      </button>))}</div>
+    <div className="mt-6 text-xs text-slate-500">UI: 0.1.0</div>
+  </motion.aside>)}</AnimatePresence>;
+}
+
+/* ---------- pages ---------- */
+function Metric({label,value,loading}){return <Card><CardBody><div className="text-sm text-slate-600 dark:text-slate-300">{label}</div><div className="text-3xl font-bold tabular-nums">{loading?"…":(value??"—")}</div></CardBody></Card>}
+
+function Dashboard(){const {data:m,loading}=useFetch(`${API_BASE}/metrics`,[API_BASE],"metrics:refresh");return(
+  <div className="grid gap-4 md:grid-cols-3">
+    <Metric label="devices_total" value={m?.devices_total} loading={loading}/>
+    <Metric label="jobs_running" value={m?.jobs_running} loading={loading}/>
+    <Metric label="errors_24h" value={m?.errors_24h} loading={loading}/>
+    <Card className="md:col-span-3"><CardHeader title="آخرین جاپ‌ها"/><CardBody><JobsTable compact/></CardBody></Card>
+  </div>
+)}
+
+function DevicesPage(){
+  const {data,loading,error}=useFetch(`${API_BASE}/devices`,[API_BASE],"devices:refresh");
+  const [q,setQ]=useState(""),[checked,setChecked]=useState({});
+  const rows=useMemo(()=>{const s=(q||"").toLowerCase();const src=data?.devices||[];return q?src.filter(d=>[d.hostname,d.mgmt_ip,d.site,d.platform,d.os].some(x=>(x||"").toLowerCase().includes(s))):src},[data,q]);
+  const selectedIds=Object.entries(checked).filter(([,v])=>v).map(([id])=>id);
+  return(<div className="space-y-3">
+    <div className="flex items-end gap-2">
+      <div className="grow"><label className="block text-sm mb-1">جستجو</label>
+        <input className="w-full border rounded-xl px-3 py-2 bg-white dark:bg-slate-900 dark:border-slate-700" value={q} onChange={e=>setQ(e.target.value)} placeholder="hostname / IP / site …"/></div>
+      <RunPlaybookDialog preselectedIds={selectedIds}/>
+    </div>
+    <Card><CardBody className="p-0 overflow-auto">
+      <table className="w-full text-sm">
+        <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800">
+          <tr>
+            <th className="p-2 w-10"></th><th className="p-2 text-start">Hostname</th><th className="p-2 text-start">IP</th>
+            <th className="p-2 text-start">OS</th><th className="p-2 text-start">Platform</th><th className="p-2 text-start">Site</th><th className="p-2 text-start">Tags</th><th className="p-2 text-start">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {loading&&<tr><td className="p-3" colSpan={8}>در حال بارگذاری…</td></tr>}
+          {error&&<tr><td className="p-3 text-red-600" colSpan={8}>{String(error)}</td></tr>}
+          {!loading&&!error&&rows.map(d=>(
+            <tr key={d.id} className="border-t dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 odd:bg-slate-50/40 dark:odd:bg-slate-800/30">
+              <td className="p-2"><input type="checkbox" checked={!!checked[d.id]} onChange={e=>setChecked(c=>({...c,[d.id]:e.target.checked}))}/></td>
+              <td className="p-2 font-mono">{d.hostname}</td><td className="p-2 font-mono">{d.mgmt_ip}</td>
+              <td className="p-2">{d.os}</td><td className="p-2">{d.platform}</td><td className="p-2">{d.site}</td>
+              <td className="p-2"><div className="flex flex-wrap gap-1">{(d.tags||[]).map(t=><Pill key={t}>{t}</Pill>)}</div></td>
+              <td className="p-2">{d.status}</td>
+            </tr>
+          ))}
+          {!loading&&!error&&rows.length===0&&<tr><td className="p-6 text-center text-slate-500" colSpan={8}>موردی یافت نشد.</td></tr>}
+        </tbody>
+      </table>
+    </CardBody></Card>
+  </div>)}
+
+function JobsTable(){const {data,loading,error}=useFetch(`${API_BASE}/jobs`,[API_BASE],"jobs:refresh");
+  return(<div className="overflow-auto">
+    <table className="w-full text-sm">
+      <thead className="bg-slate-50 dark:bg-slate-800">
+        <tr><th className="p-2 text-start">ID</th><th className="p-2 text-start">Created</th><th className="p-2 text-start">Status</th><th className="p-2 text-start">Playbook</th><th className="p-2 text-start">Targets</th><th className="p-2 text-start">Summary</th></tr>
+      </thead>
+      <tbody>
+        {loading&&<tr><td className="p-3" colSpan={6}>در حال بارگذاری…</td></tr>}
+        {error&&<tr><td className="p-3 text-red-600" colSpan={6}>{String(error)}</td></tr>}
+        {!loading&&!error&&(data?.jobs||[]).map(j=>(
+          <tr key={j.id} className="border-t dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 odd:bg-slate-50/40 dark:odd:bg-slate-800/30">
+            <td className="p-2 font-mono">{j.id}</td>
+            <td className="p-2">{new Date(j.created_at).toLocaleString()}</td>
+            <td className="p-2"><JobPill status={j.status}/></td>
+            <td className="p-2 font-mono">{j.playbook}</td>
+            <td className="p-2">{j.target_count}</td>
+            <td className="p-2 truncate max-w-[40ch]" title={j.summary}>{j.summary}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>)}
+
+function JobsPage(){return(<div className="space-y-3">
+  <div className="flex items-center justify-between"><h2 className="text-xl font-semibold">جاپ‌ها / اجراها</h2><RunPlaybookDialog/></div>
+  <Card><CardBody className="p-0"><JobsTable/></CardBody></Card>
+</div>)}
+
+function RunPlaybookDialog({preselectedIds=[]}){
+  const [open,setOpen]=useState(false),[playbook,setPlaybook]=useState("facts"),[targets,setTargets]=useState(""),[extraVars,setExtraVars]=useState(""),[posting,setPosting]=useState(false);
+  useEffect(()=>{if(preselectedIds.length>0)setTargets(preselectedIds.join(","))},[preselectedIds.join(",")]);
+  const submit=async()=>{setPosting(true);try{
+    const r=await fetch(`${API_BASE}/jobs`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({playbook,targets:targets.split(/[,\\s]+/).filter(Boolean),extra_vars:extraVars?JSON.parse(extraVars):{}})});
+    const j=await r.json(); if(!r.ok) throw new Error(j?.detail||r.statusText);
+    window.dispatchEvent(new Event("jobs:refresh")); window.dispatchEvent(new Event("metrics:refresh")); setOpen(false);
+  }catch(e){alert("ارسال ناموفق: "+e.message)}finally{setPosting(false)}};
+  return(<>
+    <Button onClick={()=>setOpen(true)} className="px-4"><Play className="w-4 h-4"/> اجرای پلی‌بوک</Button>
+    {open&&(<div className="fixed inset-0 bg-black/40 grid place-items-center z-50" onClick={()=>setOpen(false)}>
+      <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-xl p-4 shadow-lg" onClick={e=>e.stopPropagation()}>
+        <div className="text-lg font-semibold mb-2">اجرای پلی‌بوک روی دستگاه‌ها</div>
+        <div className="grid gap-3">
+          <div><label className="block text-sm mb-1">Playbook</label>
+            <select className="border rounded-xl w-full px-3 py-2 bg-white dark:bg-slate-900 dark:border-slate-700" value={playbook} onChange={e=>setPlaybook(e.target.value)}>
+              <option value="facts">facts</option><option value="backup">backup</option><option value="push_config">push_config</option>
+            </select></div>
+          <div><label className="block text-sm mb-1">Targets (IDs / hostnames)</label>
+            <input className="border rounded-xl w-full px-3 py-2 bg-white dark:bg-slate-900 dark:border-slate-700" value={targets} onChange={e=>setTargets(e.target.value)} placeholder="1,2,3 یا core-sw"/></div>
+          <div><label className="block text-sm mb-1">extra_vars (JSON)</label>
+            <textarea className="border rounded-xl w-full px-3 py-2 font-mono text-xs bg-white dark:bg-slate-900 dark:border-slate-700" rows={4} placeholder='{"dry_run": true}' value={extraVars} onChange={e=>setExtraVars(e.target.value)}/></div>
+          <div className="flex justify-end gap-2"><Button variant="secondary" onClick={()=>setOpen(false)}>بستن</Button>
+            <Button onClick={submit} disabled={posting} className="min-w-36">{posting&&<RefreshCcw className="w-4 h-4 animate-spin"/>} اجرای پلی‌بوک</Button></div>
+        </div>
+      </div>
+    </div>)}
+  </>)}
+export default function App(){
+  const [sidebarOpen,setSidebarOpen]=useState(true); const [page,setPage]=useState("dashboard");
+  const Page={dashboard:<Dashboard/>,devices:<DevicesPage/>,jobs:<JobsPage/>,logs:(<Card><CardHeader title="لاگ‌ها"/><CardBody>به‌زودی…</CardBody></Card>),settings:(<Card><CardHeader title="تنظیمات"/><CardBody>VITE_API_BASE از .env.local</CardBody></Card>)}[page];
+  return(<div className="min-h-screen bg-gradient-to-b from-slate-50 to-white dark:from-slate-950 dark:to-slate-900">
+    <TopBar onToggleSidebar={()=>setSidebarOpen(v=>!v)}/>
+    <div className="flex">
+      <Sidebar open={sidebarOpen} current={page} onNav={setPage}/>
+      <main className="flex-1 p-4 md:p-6"><div className="max-w-7xl mx-auto">{Page}</div></main>
+    </div>
+  </div>)
+}
