@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Net-Automation UI</title>
+    <script>
+      try {
+        const saved = localStorage.getItem("theme");
+        const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        if ((saved && saved === "dark") || (!saved && prefersDark)) document.documentElement.classList.add("dark");
+      } catch {}
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <style>html,body{font-family:"Vazirmatn",system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial}</style>
+  </head>
+  <script>(function(){var t=localStorage.theme;if(t==="dark"||(!t&&window.matchMedia("(prefers-color-scheme: dark)").matches)){document.documentElement.classList.add("dark");}else{document.documentElement.classList.remove("dark");}})();</script>
+  <body class="bg-slate-50 dark:bg-slate-900 dark:text-slate-100">
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+</html>
+</script>
+</script><!-- THEME-HANDLER -->
+<script id="theme-handler">
+(function(){
+  function setTheme(t){
+    localStorage.theme = t;
+    document.documentElement.classList.toggle('dark', t === 'dark');
+  }
+  function toggleTheme(){
+    const isDark = document.documentElement.classList.toggle('dark');
+    localStorage.theme = isDark ? 'dark' : 'light';
+    // اگر آیکون‌های خورشید/ماه داری، جابجا شوند
+    var btn = getBtn();
+    if(btn){
+      var sun = btn.querySelector('.lucide-sun, .icon-sun');
+      var moon = btn.querySelector('.lucide-moon, .icon-moon');
+      if(sun && moon){ sun.classList.toggle('hidden', isDark); moon.classList.toggle('hidden', !isDark); }
+    }
+  }
+  function initialApply(){
+    var t = localStorage.theme;
+    if(t){ setTheme(t); }
+    else if(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches){
+      setTheme('dark');
+    }
+  }
+  function getBtn(){
+    // دکمه‌ی بالایی‌ات همین selector را دارد
+    return document.querySelector('header button[title="Toggle theme"], button[title="Toggle theme"]');
+  }
+  function bind(){
+    var btn = getBtn();
+    if(!btn) return false;
+    if(btn.dataset.themeBound) return true;
+    btn.dataset.themeBound = '1';
+    btn.addEventListener('click', function(ev){
+      ev.preventDefault();
+      toggleTheme();
+    });
+    return true;
+  }
+
+  initialApply();
+  if(!bind()){
+    // اگر React دیرتر رندر شد، چندبار تلاش کن
+    var tries = 0, iv = setInterval(function(){
+      if(bind() || ++tries > 50) clearInterval(iv);
+    }, 200);
+  }
+
+  // میانبر ALT+D برای تست
+  window.addEventListener('keydown', function(e){
+    if(e.altKey && (e.key === 'd' || e.key === 'D')) toggleTheme();
+  });
+})();
+</script>
+<!-- /THEME-HANDLER -->

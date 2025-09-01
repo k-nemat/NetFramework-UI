@@ -1,2 +1,4 @@
 @import "tailwindcss";
-@plugin "tailwindcss-animate";
+
+/* --- Tailwind v4 dark variant (class strategy) --- */
+@custom-variant dark (&:where(.dark, .dark *));

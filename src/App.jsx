@@ -1,31 +1,42 @@
 import React, { useMemo, useState, useEffect, lazy, Suspense } from "react";
+import ThemeToggle from "./ui/ThemeToggle";
 import { Menu, Server, Settings as IconSettings, ListChecks, Network, ScrollText } from "lucide-react";
 import { getApiBase } from "./lib/config";
-import ThemeToggle from "./ui/ThemeToggle.jsx";
 import Button from "./ui/Button.jsx";
 import { Card, CardHeader, CardBody } from "./ui/Card.jsx";
 import RunPlaybookDialog from "./components/RunPlaybookDialog.jsx";
+import ModeBadge from "./components/ModeBadge.jsx";
 
 const LogsPage = lazy(() => import("./pages/Logs.jsx"));
 const SettingsPage = lazy(() => import("./pages/Settings.jsx"));
 const DashboardPage = lazy(() => import("./pages/Dashboard.jsx"));
 const JobsPage = lazy(() => import("./pages/Jobs.jsx"));
+
 const API_BASE = getApiBase();
 
+/* ---------- data hook ---------- */
 function useFetch(url, deps = [], evt = null) {
-  const [data, setData] = useState(null), [loading, setLoading] = useState(true), [error, setError] = useState(null), [tick, setTick] = useState(0);
+  const [data, setData] = useState(null),
+        [loading, setLoading] = useState(true),
+        [error, setError] = useState(null),
+        [tick, setTick] = useState(0);
   const refresh = () => setTick(t => t + 1);
   useEffect(() => {
     let ok = true; setLoading(true); setError(null);
-    fetch(url).then(async r => { if (!r.ok) throw new Error(r.statusText); const j = await r.json(); ok && setData(j); })
-      .catch(e => ok && setError(e)).finally(() => ok && setLoading(false));
+    fetch(url)
+      .then(async r => { if (!r.ok) throw new Error(r.statusText); const j = await r.json(); ok && setData(j); })
+      .catch(e => ok && setError(e))
+      .finally(() => ok && setLoading(false));
     return () => { ok = false; };
   }, [url, tick, ...deps]); // eslint-disable-line
   useEffect(() => { if (!evt) return; const h = () => setTick(t => t + 1); window.addEventListener(evt, h); return () => window.removeEventListener(evt, h); }, [evt]);
   return { data, loading, error, refresh };
 }
 
+/* ---------- small UI bits ---------- */
 const Pill = ({ children }) => <span className="px-2 py-0.5 rounded text-xs border bg-slate-100 dark:bg-slate-800 dark:border-slate-700">{children}</span>;
+
+/* ---------- layout ---------- */
 function TopBar({ onToggleSidebar }) {
   return (
     <div className="h-14 border-b bg-white/80 dark:bg-slate-900/70 backdrop-blur sticky top-0 z-40 flex items-center px-4 justify-between">
@@ -34,12 +45,14 @@ function TopBar({ onToggleSidebar }) {
         <span className="font-semibold">Net-Automation</span><Pill>Lite</Pill>
       </div>
       <div className="flex items-center gap-3">
+        <ModeBadge apiBase={API_BASE}/>
         <div className="text-xs text-slate-500">API: {API_BASE}</div>
         <ThemeToggle />
       </div>
     </div>
   );
 }
+
 function Sidebar({ open, current, onNav }) {
   const items = [
     ["dashboard", Network, "داشبورد"],
@@ -61,6 +74,7 @@ function Sidebar({ open, current, onNav }) {
   ) : null;
 }
 
+/* ---------- pages ---------- */
 function DevicesPage() {
   const { data, loading, error } = useFetch(`${API_BASE}/devices`, [API_BASE], "devices:refresh");
   const [q, setQ] = useState(""), [checked, setChecked] = useState({});
@@ -119,7 +133,7 @@ function DevicesPage() {
 
 export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [page, setPage] = useState("devices"); // شروع از دستگاه‌ها برای تست سریع
+  const [page, setPage] = useState("devices"); // برای تست سریع
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white dark:from-slate-950 dark:to-slate-900">
